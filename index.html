@@ -37,30 +37,116 @@
 <div class="modal-back" id="dashboardModal"><div class="modal" style="width:min(980px,100%)"><button class="close" onclick="closeModal('dashboardModal')">×</button><div style="display:flex;justify-content:space-between;align-items:center;gap:12px"><div><div class="kicker">Control centre</div><h3 style="margin-top:7px">Website administration</h3></div><button class="btn outline" onclick="adminLogout()">Sign out</button></div><div class="admin-layout"><aside class="admin-side"><button class="active" data-view="overview">Overview</button><button data-view="enquiries">Enquiries</button><button data-view="customers">Customers</button><button data-view="activity">Activity</button><button data-view="settings">Company settings</button><button data-view="security">Security</button></aside><div class="admin-main" id="adminContent"><p class="muted">Loading dashboard…</p></div></div></div></div>
 <div class="toast" id="toast"></div>
 <script>
-const $=s=>document.querySelector(s);const $$=s=>document.querySelectorAll(s);let adminToken='',adminData=null,accountAction='login',calcType='concrete';
-const APPS_SCRIPT_URL="https://script.google.com/macros/s/AKfycbxui2Xma209ejGTCKPP6xK9_22Xknof41M5hW-P-Ln3Wo_iGK58EV-CNLVH3WZCIbsW/exec"; // Current deployed Google Apps Script web-app URL
-const DEMO_MODE=!(window.google&&google.script&&google.script.run);
+const $=s=>document.querySelector(s);
+const $$=s=>document.querySelectorAll(s);
+let adminToken='',adminData=null,accountAction='login',calcType='concrete';
+const API_URL="https://script.google.com/macros/s/AKfycbxui2Xma209ejGTCKPP6xK9_22Xknof41M5hW-P-Ln3Wo_iGK58EV-CNLVH3WZCIbsW/exec";
+const GET_ACTIONS=new Set(['getPublicSettings']);
 function toast(t){const el=$('#toast');el.textContent=t;el.classList.add('show');setTimeout(()=>el.classList.remove('show'),2800)}
-function openModal(id){$('#'+id).classList.add('show')}function closeModal(id){$('#'+id).classList.remove('show')}
+function openModal(id){$('#'+id).classList.add('show')}
+function closeModal(id){$('#'+id).classList.remove('show')}
 function notice(id,msg){const el=$('#'+id);el.textContent=msg;el.classList.add('show')}
-function server(fn,data,done){if(DEMO_MODE){done({ok:false,message:'Backend not connected yet. Deploy the Apps Script project and open its web-app URL to enable accounts, enquiries and administration.'});return}let runner=google.script.run.withSuccessHandler(done).withFailureHandler(e=>done({ok:false,message:e.message||'Request failed'}));runner[fn](data)}
-$('#year').textContent=new Date().getFullYear();
-function accountMode(mode,btn){accountAction=mode;$$('#accountModal .tab').forEach(x=>x.classList.remove('active'));btn.classList.add('active');$('#accountName').classList.toggle('hidden',mode!=='register');$('#accountName input').required=mode==='register';$('#accountSubmit').textContent=mode==='register'?'Create account':'Sign in'}
-$('#accountForm').addEventListener('submit',e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.target));server(accountAction==='login'?'customerLogin':'customerRegister',d,r=>{if(r.ok){notice('accountNotice',r.message||'Welcome.');e.target.reset()}else notice('accountNotice',r.message||'Unable to continue.')})});
-$('#enquiryForm').addEventListener('submit',e=>{e.preventDefault();const b=e.target.querySelector('button[type=submit]');b.disabled=true;b.textContent='Sending…';server('submitEnquiry',Object.fromEntries(new FormData(e.target)),r=>{b.disabled=false;b.textContent='Send project enquiry ↗';notice('formNotice',r.ok?'Thank you. Your enquiry has been received.':r.message||'Could not submit. Please try again.');if(r.ok)e.target.reset()})});
-$('#adminLogin').addEventListener('submit',e=>{e.preventDefault();server('adminLogin',Object.fromEntries(new FormData(e.target)),r=>{if(r.ok){adminToken=r.token;closeModal('adminModal');openModal('dashboardModal');loadDashboard()}else notice('adminNotice',r.message||'Login failed.')})});
-function adminCall(fn,data,cb){server(fn,Object.assign({token:adminToken},data||{}),cb)}
-function loadDashboard(){adminCall('getDashboard',{},r=>{if(!r.ok){toast(r.message||'Could not load dashboard');return}adminData=r;renderAdmin('overview')})}
-$$('.admin-side button').forEach(b=>b.addEventListener('click',()=>{ $$('.admin-side button').forEach(x=>x.classList.remove('active'));b.classList.add('active');renderAdmin(b.dataset.view)}));
-function renderAdmin(view){const c=$('#adminContent');if(!adminData)return;const esc=s=>String(s||'').replace(/[&<>"']/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x]));if(view==='overview'){c.innerHTML='<h3 style="font:800 20px Manrope">At a glance</h3><div class="stat-grid"><div class="stat"><small>Total enquiries</small><strong>'+adminData.stats.enquiries+'</strong></div><div class="stat"><small>Customer accounts</small><strong>'+adminData.stats.customers+'</strong></div><div class="stat"><small>Recorded visits</small><strong>'+adminData.stats.visits+'</strong></div></div><div class="data-list"><b style="font-size:12px">Recent activity</b>'+listRows(adminData.activity,'event','createdAt')+'</div>'}else if(view==='enquiries'){c.innerHTML='<h3 style="font:800 20px Manrope">Project enquiries</h3><div class="data-list">'+listRows(adminData.enquiries,'name','createdAt','phone','service','message')+'</div>'}else if(view==='customers'){c.innerHTML='<h3 style="font:800 20px Manrope">Customer accounts</h3><div class="data-list">'+listRows(adminData.customers,'name','createdAt','email')+'</div>'}else if(view==='activity'){c.innerHTML='<h3 style="font:800 20px Manrope">Activity centre</h3><div class="data-list">'+listRows(adminData.activity,'event','createdAt','detail')+'</div>'}else if(view==='settings'){const s=adminData.settings||{};c.innerHTML='<h3 style="font:800 20px Manrope">Company settings</h3><p class="muted">Update the contact details shown across the public website.</p><form id="settingsForm"><div class="field"><label>Phone / WhatsApp</label><input name="phone" value="'+esc(s.phone)+'"></div><div class="field"><label>Company email</label><input name="email" value="'+esc(s.email)+'"></div><div class="field"><label>Office address</label><input name="address" value="'+esc(s.address)+'"></div><div class="field"><label>WhatsApp number (international format, digits only)</label><input name="whatsapp" value="'+esc(s.whatsapp)+'"></div><button class="btn dark">Save settings</button></form>';$('#settingsForm').addEventListener('submit',e=>{e.preventDefault();adminCall('saveSettings',Object.fromEntries(new FormData(e.target)),r=>{toast(r.message||'Saved');if(r.ok){adminData.settings=Object.fromEntries(new FormData(e.target));applySettings(adminData.settings)}})})}else if(view==='security'){c.innerHTML='<h3 style="font:800 20px Manrope">Security</h3><p class="muted">Change the password for your administrator account.</p><form id="passwordForm"><div class="field"><label>Current password</label><input name="currentPassword" type="password" required></div><div class="field"><label>New password (at least 12 characters)</label><input name="newPassword" type="password" minlength="12" required></div><button class="btn dark">Change password</button></form>';$('#passwordForm').addEventListener('submit',e=>{e.preventDefault();adminCall('changeAdminPassword',Object.fromEntries(new FormData(e.target)),r=>toast(r.message||'Password update complete'))})}}
-function listRows(items,...keys){if(!items||!items.length)return'<p class="muted" style="font-size:12px">Nothing to display yet.</p>';return items.slice(0,30).map(x=>'<div class="data-row"><span><b>'+String(x[keys[0]]||'Record').replace(/[<>]/g,'')+'</b><br><span class="muted">'+keys.slice(2).map(k=>String(x[k]||'').replace(/[<>]/g,'')).filter(Boolean).join(' · ')+'</span></span><span class="muted">'+String(x[keys[1]]||'').slice(0,16)+'</span></div>').join('')}
-function adminLogout(){adminCall('adminLogout',{},()=>{});adminToken='';adminData=null;closeModal('dashboardModal');toast('Signed out')}
-function applySettings(s){$('#phoneText').textContent=s.phone||'Contact us';$('#emailText').textContent=s.email||'Contact us';$('#addressText').textContent=s.address||'Nigeria';$('#footerContact').textContent=[s.phone,s.email,s.address].filter(Boolean).join(' · ')||'Contact details can be configured by the site administrator.'}
-function trackVisit(){if(!DEMO_MODE)server('recordVisit',{page:location.pathname+location.hash},()=>{})}
-const calcConfig={concrete:{label:'Estimated concrete volume',unit:'m³',fields:[['length','Length (m)',3],['width','Width (m)',3],['depth','Depth (m)',.15]],fn:v=>v.length*v.width*v.depth},tiles:{label:'Estimated tile quantity',unit:'tiles',fields:[['length','Room length (m)',5],['width','Room width (m)',4],['tile','Tile side (m)',.6]],fn:v=>Math.ceil((v.length*v.width)/(v.tile*v.tile)*1.1)},paint:{label:'Estimated paint volume',unit:'litres',fields:[['length','Room length (m)',5],['width','Room width (m)',4],['height','Wall height (m)',3],['coverage','Coverage (m²/L)',10]],fn:v=>((2*(v.length+v.width)*v.height)/(v.coverage||10))*2},floor:{label:'Floor area',unit:'m²',fields:[['length','Length (m)',5],['width','Width (m)',4]],fn:v=>v.length*v.width}};
+async function api(action,data={}){
+  let response;
+  try{
+    if(GET_ACTIONS.has(action)){
+      response=await fetch(API_URL+'?action='+encodeURIComponent(action)+'&t='+Date.now(),{method:'GET',redirect:'follow'});
+    }else{
+      response=await fetch(API_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({action,...data}),redirect:'follow'});
+    }
+    const raw=await response.text();
+    let result;
+    try{result=JSON.parse(raw)}catch(e){throw new Error('The Apps Script endpoint did not return JSON. Confirm the Web App deployment is active and accessible to anyone.')}
+    if(!response.ok)throw new Error('The Apps Script request failed ('+response.status+').');
+    if(result&&result.ok===false)throw new Error(result.message||result.error||'The request could not be completed.');
+    return result;
+  }catch(e){
+    if(e instanceof TypeError)throw new Error('The website could not reach Apps Script. Check the deployment URL and web-app access.');
+    throw e;
+  }
+}
+function accountMode(mode,btn){
+  accountAction=mode;
+  $$('#accountModal .tab').forEach(x=>x.classList.remove('active'));
+  btn.classList.add('active');
+  $('#accountName').classList.toggle('hidden',mode!=='register');
+  $('#accountName input').required=mode==='register';
+  $('#accountSubmit').textContent=mode==='register'?'Create account':'Sign in';
+}
+$('#accountForm').addEventListener('submit',async e=>{
+  e.preventDefault();const b=$('#accountSubmit');b.disabled=true;
+  try{
+    const r=await api(accountAction==='login'?'customerLogin':'customerRegister',Object.fromEntries(new FormData(e.target)));
+    notice('accountNotice',r.message||'Completed successfully.');if(r.ok)e.target.reset();
+  }catch(err){notice('accountNotice',err.message)}
+  finally{b.disabled=false}
+});
+$('#enquiryForm').addEventListener('submit',async e=>{
+  e.preventDefault();const b=e.target.querySelector('button[type=submit]');b.disabled=true;b.textContent='Sending…';
+  try{const r=await api('submitEnquiry',Object.fromEntries(new FormData(e.target)));notice('formNotice',r.message||'Thank you. Your enquiry has been received.');if(r.ok)e.target.reset()}
+  catch(err){notice('formNotice',err.message)}
+  finally{b.disabled=false;b.textContent='Send project enquiry ↗'}
+});
+$('#adminLogin').addEventListener('submit',async e=>{
+  e.preventDefault();const b=e.target.querySelector('button[type=submit]');b.disabled=true;
+  try{
+    const r=await api('adminLogin',Object.fromEntries(new FormData(e.target)));
+    adminToken=r.token;closeModal('adminModal');openModal('dashboardModal');await loadDashboard();
+  }catch(err){notice('adminNotice',err.message)}
+  finally{b.disabled=false}
+});
+async function adminCall(action,data={}){
+  return api(action,{...data,token:adminToken});
+}
+async function loadDashboard(){
+  try{adminData=await adminCall('getDashboard');renderAdmin('overview')}
+  catch(e){toast(e.message);if(/session|administrator/i.test(e.message)){adminToken='';closeModal('dashboardModal');openModal('adminModal')}}
+}
+$$('.admin-side button').forEach(b=>b.addEventListener('click',()=>{$$('.admin-side button').forEach(x=>x.classList.remove('active'));b.classList.add('active');renderAdmin(b.dataset.view)}));
+function esc(s){return String(s??'').replace(/[&<>"']/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x]))}
+function renderAdmin(view){
+ const c=$('#adminContent');if(!adminData)return;
+ if(view==='overview'){
+  c.innerHTML='<h3 style="font:800 20px Manrope">At a glance</h3><div class="stat-grid"><div class="stat"><small>Total enquiries</small><strong>'+adminData.stats.enquiries+'</strong></div><div class="stat"><small>Customer accounts</small><strong>'+adminData.stats.customers+'</strong></div><div class="stat"><small>Recorded visits</small><strong>'+adminData.stats.visits+'</strong></div></div><div class="data-list"><b style="font-size:12px">Recent activity</b>'+listRows(adminData.activity,'event','createdAt','detail')+'</div>';
+ }else if(view==='enquiries'){
+  c.innerHTML='<h3 style="font:800 20px Manrope">Project enquiries</h3><div class="data-list">'+listRows(adminData.enquiries,'name','createdAt','phone','service','message')+'</div>';
+ }else if(view==='customers'){
+  c.innerHTML='<h3 style="font:800 20px Manrope">Customer accounts</h3><div class="data-list">'+listRows(adminData.customers,'name','createdAt','email')+'</div>';
+ }else if(view==='activity'){
+  c.innerHTML='<h3 style="font:800 20px Manrope">Activity centre</h3><div class="data-list">'+listRows(adminData.activity,'event','createdAt','detail')+'</div>';
+ }else if(view==='settings'){
+  const s=adminData.settings||{};
+  c.innerHTML='<h3 style="font:800 20px Manrope">Company settings</h3><p class="muted">Update the contact details shown across the public website.</p><form id="settingsForm"><div class="field"><label>Phone / WhatsApp</label><input name="phone" value="'+esc(s.phone)+'"></div><div class="field"><label>Company email</label><input name="email" type="email" value="'+esc(s.email)+'"></div><div class="field"><label>Office address</label><input name="address" value="'+esc(s.address)+'"></div><div class="field"><label>WhatsApp number (international format)</label><input name="whatsapp" value="'+esc(s.whatsapp)+'"></div><button class="btn dark">Save settings</button></form>';
+  $('#settingsForm').addEventListener('submit',async e=>{e.preventDefault();try{const values=Object.fromEntries(new FormData(e.target));const r=await adminCall('saveSettings',values);toast(r.message||'Settings saved.');adminData.settings=values;applySettings(values)}catch(err){toast(err.message)}});
+ }else if(view==='security'){
+  c.innerHTML='<h3 style="font:800 20px Manrope">Security</h3><p class="muted">Change the administrator password.</p><form id="passwordForm"><div class="field"><label>Current password</label><input name="currentPassword" type="password" required></div><div class="field"><label>New password (at least 12 characters)</label><input name="newPassword" type="password" minlength="12" required></div><button class="btn dark">Change password</button></form>';
+  $('#passwordForm').addEventListener('submit',async e=>{e.preventDefault();try{const r=await adminCall('changeAdminPassword',Object.fromEntries(new FormData(e.target)));toast(r.message||'Password updated.');if(r.ok)e.target.reset()}catch(err){toast(err.message)}});
+ }
+}
+function listRows(items,...keys){
+ if(!items||!items.length)return'<p class="muted" style="font-size:12px">Nothing to display yet.</p>';
+ return items.slice(0,30).map(x=>'<div class="data-row"><span><b>'+esc(x[keys[0]]||'Record')+'</b><br><span class="muted">'+keys.slice(2).map(k=>esc(x[k]||'')).filter(Boolean).join(' · ')+'</span></span><span class="muted">'+esc(String(x[keys[1]]||'').slice(0,16))+'</span></div>').join('');
+}
+async function adminLogout(){try{await adminCall('adminLogout')}catch(e){}adminToken='';adminData=null;closeModal('dashboardModal');toast('Signed out')}
+function applySettings(s){
+ $('#phoneText').textContent=s.phone||'Contact us';
+ $('#emailText').textContent=s.email||'Contact us';
+ $('#addressText').textContent=s.address||'Nigeria';
+ $('#footerContact').textContent=[s.phone,s.email,s.address].filter(Boolean).join(' · ')||'Contact details can be configured by the site administrator.';
+}
+async function trackVisit(){try{await api('recordVisit',{page:location.pathname+location.hash})}catch(e){console.warn('Visit tracking unavailable:',e.message)}}
+const calcConfig={
+ concrete:{label:'Estimated concrete volume',unit:'m³',fields:[['length','Length (m)',3],['width','Width (m)',3],['depth','Depth (m)',.15]],fn:v=>v.length*v.width*v.depth},
+ tiles:{label:'Estimated tile quantity',unit:'tiles',fields:[['length','Room length (m)',5],['width','Room width (m)',4],['tile','Tile side (m)',.6]],fn:v=>Math.ceil((v.length*v.width)/(v.tile*v.tile)*1.1)},
+ paint:{label:'Estimated paint volume',unit:'litres',fields:[['length','Room length (m)',5],['width','Room width (m)',4],['height','Wall height (m)',3],['coverage','Coverage (m²/L)',10]],fn:v=>((2*(v.length+v.width)*v.height)/(v.coverage||10))*2},
+ floor:{label:'Floor area',unit:'m²',fields:[['length','Length (m)',5],['width','Width (m)',4]],fn:v=>v.length*v.width}
+};
 function showCalc(){const c=calcConfig[calcType];$('#calcFields').innerHTML=c.fields.map(f=>'<div class="field"><label>'+f[1]+'</label><input type="number" min="0" step="any" name="'+f[0]+'" value="'+f[2]+'"></div>').join('');$('#resultLabel').textContent=c.label;calculate()}
-function calculate(){const c=calcConfig[calcType],v={};c.fields.forEach(f=>v[f[0]]=Number($('#calcFields [name="'+f[0]+'"]').value)||0);if(c.fields.some(f=>v[f[0]]<=0)){ $('#resultValue').textContent='Enter valid dimensions';return}let n=c.fn(v);$('#resultValue').textContent=(c.unit==='tiles'?Math.ceil(n):n.toFixed(2))+' '+c.unit}
-$$('.tab[data-calc]').forEach(b=>b.addEventListener('click',()=>{$$('.tab[data-calc]').forEach(x=>x.classList.remove('active'));b.classList.add('active');calcType=b.dataset.calc;showCalc()}));showCalc();$('#calcFields').addEventListener('input',calculate);trackVisit();
-if(!DEMO_MODE){server('getPublicSettings',{},r=>{if(r.ok)applySettings(r.settings||{})})}
+function calculate(){const c=calcConfig[calcType],v={};c.fields.forEach(f=>v[f[0]]=Number($('#calcFields [name="'+f[0]+'"]').value)||0);if(c.fields.some(f=>v[f[0]]<=0)){$('#resultValue').textContent='Enter valid dimensions';return}const n=c.fn(v);$('#resultValue').textContent=(c.unit==='tiles'?Math.ceil(n):n.toFixed(2))+' '+c.unit}
+$$('.tab[data-calc]').forEach(b=>b.addEventListener('click',()=>{$$('.tab[data-calc]').forEach(x=>x.classList.remove('active'));b.classList.add('active');calcType=b.dataset.calc;showCalc()}));
+showCalc();$('#calcFields').addEventListener('input',calculate);
+$('#year').textContent=new Date().getFullYear();
+trackVisit();
+api('getPublicSettings').then(r=>applySettings(r.settings||{})).catch(e=>console.warn('Settings could not load:',e.message));
 </script>
 </body></html>
