@@ -69,7 +69,7 @@
 <div id="adm"></div>
 
 <script>
-const API='PASTE_YOUR_WEB_APP_URL_HERE';
+const API='https://script.google.com/macros/s/AKfycbw1yssrLSY5kX0zmM7Ps58Yn8Saj4BStkTwzQ63PJm8xLtRiuo7mI3XdoTdZxUCEC1mLQ/exec';
 const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const tok=v=>{try{if(v===undefined)return sessionStorage.getItem('tcn_t')||'';v?sessionStorage.setItem('tcn_t',v):sessionStorage.removeItem('tcn_t')}catch(e){return ''}};
