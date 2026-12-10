@@ -1,8 +1,7 @@
 const APP = {
   TITLE: 'Total Control Nigeria Limited',
   SHEETS: ['Users','Enquiries','Visits','Activity','Settings','Admins'],
-  // Add the four approved administrator email addresses below before deployment.
-  ADMIN_EMAILS: ['YOUR_EMAIL@example.com','ADMIN_TWO@example.com','ADMIN_THREE@example.com','ADMIN_FOUR@example.com']
+  ADMIN_EMAILS: []
 };
 
 function doGet() {
@@ -27,7 +26,7 @@ function setupSystem() {
     Visits:['id','page','createdAt'],
     Activity:['id','event','detail','createdAt'],
     Settings:['key','value'],
-    Admins:['email','passwordHash','salt','createdAt']
+    Admins:['passwordHash','salt','createdAt']
   };
   Object.keys(headers).forEach(name => {
     let sh = ss.getSheetByName(name);
@@ -35,18 +34,19 @@ function setupSystem() {
     if (sh.getLastRow() === 0) sh.appendRow(headers[name]);
   });
   const adminSheet = ss.getSheetByName('Admins');
-  const existing = adminSheet.getLastRow() > 1;
-  if (!existing) {
+  const adminHeaders = adminSheet.getRange(1,1,1,Math.max(3,adminSheet.getLastColumn())).getValues()[0];
+  // Migrate the previous email-based administrator table to password-only access.
+  if (String(adminHeaders[0]) === 'email') {
+    adminSheet.clearContents();
+    adminSheet.appendRow(['passwordHash','salt','createdAt']);
+  }
+  if (adminSheet.getLastRow() === 0) adminSheet.appendRow(['passwordHash','salt','createdAt']);
+  if (adminSheet.getLastRow() < 2) {
     const password = Utilities.getUuid().replace(/-/g,'') + 'Aa!';
     const salt = Utilities.getUuid();
-    const validEmails = APP.ADMIN_EMAILS.filter(e => e && !e.includes('YOUR_EMAIL') && !e.includes('ADMIN_TWO') && !e.includes('ADMIN_THREE') && !e.includes('ADMIN_FOUR'));
-    if (!validEmails.length) {
-      Logger.log('SETUP REQUIRED: Add your four administrator email addresses in APP.ADMIN_EMAILS, save, then run setupSystem again.');
-    } else {
-      validEmails.forEach(email => adminSheet.appendRow([email.toLowerCase(), hash_(password,salt), salt, new Date()]));
-      props.setProperty('INITIAL_ADMIN_PASSWORD', password);
-      Logger.log('INITIAL ADMIN PASSWORD (copy it now, then run clearInitialPasswordLog after securely saving it): ' + password);
-    }
+    adminSheet.appendRow([hash_(password,salt),salt,new Date()]);
+    props.setProperty('INITIAL_ADMIN_PASSWORD', password);
+    Logger.log('INITIAL ADMIN PASSWORD — anyone with this password can open the admin dashboard. Save it securely: ' + password);
   }
   log_('system_setup','Database and application sheets verified.');
   return {ok:true,message:'Database ready. See Apps Script execution log for the one-time administrator password if initial admin accounts were created.',spreadsheetUrl:ss.getUrl()};
@@ -95,15 +95,15 @@ function customerLogin(d){
 }
 function emailValid_(e){return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);}
 function adminLogin(d){
-  const email=clean_(d.email,160).toLowerCase(),password=String(d.password||'');
-  if(!emailValid_(email)||password.length<1)return {ok:false,message:'Enter your administrator email and password.'};
-  const a=rows_('Admins').find(x=>String(x.email).toLowerCase()===email);
-  if(!a||hash_(password,a.salt)!==a.passwordHash){log_('admin_login_failed',email);return {ok:false,message:'Email or password is incorrect.'};}
+  const password=String(d.password||'');
+  if(!password)return {ok:false,message:'Enter the administrator password.'};
+  const a=rows_('Admins')[0];
+  if(!a||hash_(password,a.salt)!==a.passwordHash){log_('admin_login_failed','password-only login');return {ok:false,message:'The administrator password is incorrect.'};}
   const token=Utilities.getUuid()+Utilities.getUuid();
-  CacheService.getScriptCache().put('admin_'+token,email,21600);
-  log_('admin_login',email);return {ok:true,token:token,email:email};
+  CacheService.getScriptCache().put('admin_'+token,'admin',21600);
+  log_('admin_login','Administrator dashboard opened');return {ok:true,token:token,email:'Password access'};
 }
-function auth_(token){const email=CacheService.getScriptCache().get('admin_'+String(token||''));return email?{ok:true,email:email}:{ok:false,message:'Your administrator session has expired. Please sign in again.'};}
+function auth_(token){const session=CacheService.getScriptCache().get('admin_'+String(token||''));return session==='admin'?{ok:true,email:'Password access'}:{ok:false,message:'Your administrator session has expired. Please sign in again.'};}
 function adminLogout(d){CacheService.getScriptCache().remove('admin_'+String(d.token||''));return {ok:true};}
 function getDashboard(d){
   const a=auth_(d.token);if(!a.ok)return a;
@@ -117,6 +117,7 @@ function changeAdminPassword(d){
   const current=String(d.currentPassword||''),next=String(d.newPassword||'');
   if(next.length<12)return {ok:false,message:'Use at least 12 characters for the new password.'};
   const sh=sheet_('Admins'),data=sh.getDataRange().getValues();
-  for(let i=1;i<data.length;i++){if(String(data[i][0]).toLowerCase()===a.email){if(hash_(current,data[i][2])!==data[i][1])return {ok:false,message:'Current password is incorrect.'};const salt=Utilities.getUuid();sh.getRange(i+1,2).setValue(hash_(next,salt));sh.getRange(i+1,3).setValue(salt);log_('admin_password_changed',a.email);return {ok:true,message:'Administrator password changed.'};}}
-  return {ok:false,message:'Administrator account not found.'};
+  if(data.length<2)return {ok:false,message:'Administrator password is not initialised. Run setupSystem.'};
+  if(hash_(current,data[1][1])!==data[1][0])return {ok:false,message:'Current password is incorrect.'};
+  const salt=Utilities.getUuid();sh.getRange(2,1).setValue(hash_(next,salt));sh.getRange(2,2).setValue(salt);log_('admin_password_changed','Password-only administrator');return {ok:true,message:'Administrator password changed.'};
 }
