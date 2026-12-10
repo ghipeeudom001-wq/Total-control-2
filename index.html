@@ -38,6 +38,7 @@
 <div class="toast" id="toast"></div>
 <script>
 const $=s=>document.querySelector(s);const $$=s=>document.querySelectorAll(s);let adminToken='',adminData=null,accountAction='login',calcType='concrete';
+const APPS_SCRIPT_URL="https://script.google.com/macros/s/AKfycbzn3nu0RqLWtTg8KLRz3As8xl77o6wthmirBTeYIRBiXQoiMl5RVqt2_G3lki7kK3YM/exec"; // Current deployed Google Apps Script web-app URL
 const DEMO_MODE=!(window.google&&google.script&&google.script.run);
 function toast(t){const el=$('#toast');el.textContent=t;el.classList.add('show');setTimeout(()=>el.classList.remove('show'),2800)}
 function openModal(id){$('#'+id).classList.add('show')}function closeModal(id){$('#'+id).classList.remove('show')}
